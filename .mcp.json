@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "triangle-pulse": {
+      "command": ".venv/bin/python",
+      "args": ["pulse.py", "mcp"]
+    }
+  }
+}

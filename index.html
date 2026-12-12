@@ -1,0 +1,632 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Triangle Pulse</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.css">
+<script src="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.js"></script>
+<script src="https://unpkg.com/deck.gl@9.1.14/dist.min.js"></script>
+<style>
+  :root { --bg: rgba(14,16,24,.86); --line: rgba(255,255,255,.09); --ink: #eef0f6; --muted: #9aa0b4; --accent: #7aa2ff;
+          --crunch: #ff4d5e; --overlap: #ff9f43; --rain: #5aa7ff; --busy: #7cf29c; --font: -apple-system, BlinkMacSystemFont, "Inter", "Helvetica Neue", sans-serif; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: #0b0d13; color: var(--ink); font-family: var(--font); -webkit-font-smoothing: antialiased; overflow: hidden; }
+  #map { position: absolute; inset: 0; }
+  .glass { background: var(--bg); backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px); border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 10px 40px rgba(0,0,0,.35); }
+  button, input, select { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+  code, .mono { font-family: ui-monospace, "SF Mono", Menlo, monospace; }
+
+  /* header */
+  #head { position: absolute; top: 16px; left: 16px; width: 360px; padding: 16px 18px; z-index: 3; }
+  #brand { display: flex; align-items: center; gap: 10px; font-weight: 700; letter-spacing: -.01em; font-size: 15px; color: var(--muted); }
+  #brand .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 14px var(--accent); animation: beat 1.6s infinite; }
+  @keyframes beat { 0%,100% { transform: scale(1); opacity: 1 } 50% { transform: scale(1.5); opacity: .6 } }
+  #clock { font-size: 30px; font-weight: 700; letter-spacing: -.02em; margin-top: 6px; }
+  #rel { color: var(--muted); font-size: 13px; margin-top: 2px; }
+  #wx { display: flex; gap: 6px; margin-top: 12px; flex-wrap: wrap; }
+  .wx { font-size: 12px; padding: 5px 9px; border-radius: 999px; background: rgba(255,255,255,.06); white-space: nowrap; }
+
+  /* side panel */
+  #side { position: absolute; top: 196px; left: 16px; bottom: 132px; width: 360px; z-index: 3; display: flex; flex-direction: column; overflow: hidden; }
+  #tabs { display: flex; gap: 4px; padding: 10px 10px 0; }
+  #tabs button { flex: 1; background: none; border: 0; padding: 9px; border-radius: 10px; color: var(--muted); font-weight: 600; font-size: 13px; }
+  #tabs button.on { background: rgba(255,255,255,.08); color: var(--ink); }
+  .pane { display: none; overflow-y: auto; padding: 12px 14px 16px; flex: 1; }
+  .pane.on { display: block; }
+  .pane::-webkit-scrollbar { width: 6px; } .pane::-webkit-scrollbar-thumb { background: rgba(255,255,255,.15); border-radius: 3px; }
+  .sub { display: flex; justify-content: space-between; align-items: center; color: var(--muted); font-size: 12px; margin: 2px 2px 10px; }
+  .sub label { display: flex; gap: 6px; align-items: center; cursor: pointer; }
+  .ins { padding: 11px 12px; border-radius: 12px; background: rgba(255,255,255,.04); margin-bottom: 8px; cursor: pointer; border: 1px solid transparent; transition: border-color .2s, background .2s; }
+  .ins:hover { background: rgba(255,255,255,.07); }
+  .ins.on { border-color: rgba(255,255,255,.25); }
+  .ins .k { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .07em; }
+  .ins .t { font-weight: 600; font-size: 14px; margin: 3px 0 2px; }
+  .ins .d { font-size: 12.5px; color: var(--muted); }
+  details.why { margin-top: 8px; }
+  details.why summary { font-size: 12px; color: var(--accent); cursor: pointer; list-style: none; }
+  details.why summary::before { content: "▸ "; } details.why[open] summary::before { content: "▾ "; }
+  .rule { font-size: 11px; line-height: 1.5; color: #c7cbe0; background: rgba(0,0,0,.35); padding: 8px 10px; border-radius: 8px; margin-top: 6px; white-space: pre-wrap; word-break: break-word; }
+  .rule .doc { color: #8f96ad; font-style: italic; display: block; margin-bottom: 4px; font-family: var(--font); font-size: 11.5px; }
+  .quick { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; }
+  .chip { font-size: 12px; padding: 6px 10px; border-radius: 999px; background: rgba(255,255,255,.07); border: 1px solid var(--line); }
+  .chip:hover { background: rgba(255,255,255,.12); }
+
+  /* plan form */
+  .f { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 8px; }
+  .f label { font-size: 11px; color: var(--muted); display: flex; flex-direction: column; gap: 4px; }
+  .f input, .f select { background: rgba(255,255,255,.06); border: 1px solid var(--line); border-radius: 9px; padding: 8px 9px; outline: none; }
+  .f .wide { grid-column: 1 / -1; }
+  .anchor { display: grid; grid-template-columns: 1fr 92px 26px; gap: 6px; margin-bottom: 6px; }
+  .anchor input { background: rgba(255,255,255,.06); border: 1px solid var(--line); border-radius: 9px; padding: 8px 9px; outline: none; }
+  .anchor button { background: none; border: 0; color: var(--muted); }
+  .btn { background: var(--accent); color: #0b0d13; border: 0; border-radius: 10px; padding: 10px 14px; font-weight: 700; width: 100%; margin-top: 6px; }
+  .btn.ghost { background: rgba(255,255,255,.07); color: var(--ink); font-weight: 600; }
+  .plan { border-radius: 14px; padding: 12px 13px; margin-top: 10px; background: rgba(255,255,255,.04); border: 1px solid transparent; cursor: pointer; }
+  .plan.on { border-color: var(--pc); }
+  .plan .top { display: flex; justify-content: space-between; align-items: baseline; }
+  .plan .top b { color: var(--pc); font-size: 13px; letter-spacing: .04em; text-transform: uppercase; }
+  .plan .score { font-size: 12px; color: var(--muted); }
+  .plan .ex { font-size: 13px; margin: 6px 0 8px; }
+  .steps { border-left: 2px solid var(--pc); margin-left: 5px; padding-left: 12px; font-size: 12.5px; }
+  .steps div { margin: 5px 0; position: relative; }
+  .steps div::before { content: ""; position: absolute; left: -18px; top: 5px; width: 10px; height: 10px; border-radius: 50%; background: var(--pc); }
+  .steps .drive { color: var(--muted); font-size: 11.5px; } .steps .drive::before { display: none; }
+  .bd { display: flex; gap: 5px; flex-wrap: wrap; margin-top: 8px; }
+  .bd span { font-size: 11px; padding: 3px 7px; border-radius: 6px; background: rgba(255,255,255,.06); }
+  .pin { display: flex; justify-content: space-between; align-items: center; padding: 9px 10px; border-radius: 10px; background: rgba(255,255,255,.04); margin-bottom: 6px; font-size: 13px; }
+  .pin button { background: none; border: 0; color: var(--muted); }
+  .empty { color: var(--muted); font-size: 13px; padding: 14px 4px; }
+
+  /* event card */
+  #card { position: absolute; top: 16px; right: 16px; width: 380px; max-height: calc(100% - 160px); overflow-y: auto; padding: 18px 20px; z-index: 3;
+          transform: translateX(420px); transition: transform .45s cubic-bezier(.2,.8,.2,1); }
+  #card.on { transform: none; }
+  #card .x { position: absolute; top: 12px; right: 14px; background: none; border: 0; color: var(--muted); font-size: 20px; }
+  #card h2 { margin: 6px 0 4px; font-size: 21px; letter-spacing: -.02em; line-height: 1.2; padding-right: 20px; }
+  #card .meta { color: var(--muted); font-size: 13px; }
+  .cat { display: inline-block; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .07em; padding: 3px 8px; border-radius: 6px; }
+  .sec { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); font-size: 13px; }
+  .sec h4 { margin: 0 0 6px; font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+  .bar { height: 6px; border-radius: 3px; background: rgba(255,255,255,.08); overflow: hidden; margin: 6px 0; }
+  .bar i { display: block; height: 100%; border-radius: 3px; }
+  .hype { display: flex; gap: 4px; } .hype i { width: 22px; height: 6px; border-radius: 3px; background: rgba(255,255,255,.1); } .hype i.on { background: #ffcf5a; box-shadow: 0 0 8px #ffcf5a; }
+  .kv { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; } .kv span:nth-child(odd) { color: var(--muted); }
+  .warn { color: #ffb4a0; }
+
+  /* timeline */
+  #time { position: absolute; left: 16px; right: 16px; bottom: 16px; height: 104px; z-index: 3; padding: 12px 16px; display: grid; grid-template-columns: 44px 1fr 58px; gap: 14px; align-items: center; }
+  #play { width: 44px; height: 44px; border-radius: 50%; border: 0; background: var(--accent); color: #0b0d13; font-size: 16px; font-weight: 800; }
+  #tl { position: relative; height: 80px; cursor: ew-resize; }
+  #tl canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+  #speed { font-size: 11px; color: var(--muted); display: flex; flex-direction: column; gap: 4px; text-align: center; }
+  #speed button { background: rgba(255,255,255,.06); border: 0; border-radius: 6px; padding: 2px 7px; color: var(--muted); }
+  #speed button.on { color: var(--ink); background: rgba(255,255,255,.14); }
+
+  /* legend, toasts, notes */
+  #legend { position: absolute; right: 16px; bottom: 136px; padding: 10px 14px; font-size: 11.5px; color: var(--muted); z-index: 2; display: grid; gap: 4px; }
+  #legend b { color: var(--ink); font-weight: 600; }
+  #toasts { position: absolute; top: 16px; left: 50%; transform: translateX(-50%); z-index: 5; display: flex; flex-direction: column; gap: 6px; align-items: center; pointer-events: none; }
+  .toast { padding: 8px 14px; border-radius: 999px; font-size: 13px; background: rgba(122,162,255,.18); border: 1px solid rgba(122,162,255,.45); backdrop-filter: blur(12px); animation: tin .3s ease-out; white-space: nowrap; }
+  .toast b { color: var(--accent); } .toast.err { background: rgba(255,77,94,.18); border-color: rgba(255,77,94,.5); }
+  @keyframes tin { from { opacity: 0; transform: translateY(-8px) } }
+  .note { max-width: 300px; padding: 10px 12px; border-radius: 12px; background: rgba(14,16,24,.92); border: 1px solid rgba(122,162,255,.6); box-shadow: 0 8px 30px rgba(0,0,0,.4); font-size: 13px; color: var(--ink); transform: translateY(-14px); }
+  .note .who { font-size: 10.5px; color: var(--accent); font-weight: 700; text-transform: uppercase; letter-spacing: .08em; margin-bottom: 3px; }
+  .note .rule { margin-top: 6px; }
+  #status { position: absolute; bottom: 130px; left: 50%; transform: translateX(-50%); font-size: 12px; color: var(--muted); z-index: 2; }
+  @media (max-width: 1100px) { #head, #side { width: 300px; } #clock { font-size: 24px; } #legend { display: none; } #card { width: 330px; } }
+  @media (max-height: 760px) { #wx { display: none; } #side { top: 130px; } }
+  .maplibregl-ctrl-attrib { background: rgba(0,0,0,.4) !important; } .maplibregl-ctrl-attrib a { color: #889 !important; }
+</style>
+</head>
+<body>
+<div id="map"></div>
+
+<div id="head" class="glass">
+  <div id="brand"><span class="dot"></span>TRIANGLE PULSE</div>
+  <div id="clock">…</div>
+  <div id="rel"></div>
+  <div id="wx"></div>
+</div>
+
+<div id="side" class="glass">
+  <div id="tabs"><button data-t="insights" class="on">Insights</button><button data-t="plan">Plan</button><button data-t="pins">Pins</button></div>
+  <div class="pane on" id="p-insights">
+    <div class="quick" id="quick"></div>
+    <div class="sub"><span id="ins-count"></span><label><input type="checkbox" id="ins-all"> whole range</label></div>
+    <div id="ins"></div>
+  </div>
+  <div class="pane" id="p-plan">
+    <div class="f">
+      <label class="wide">Day<input type="date" id="pl-day"></label>
+      <label>Free from<input type="time" id="pl-from" value="12:00"></label>
+      <label>Until<input type="time" id="pl-to" value="17:00"></label>
+      <label class="wide">Start point<input id="pl-start" list="placelist" value="Duke Chapel"></label>
+    </div>
+    <div style="font-size:11px;color:var(--muted);margin:4px 0 6px">Anchors: be at a place by a time (the latest one ends the day)</div>
+    <div id="anchors"></div>
+    <button class="btn ghost" id="add-anchor">+ Add anchor</button>
+    <button class="btn" id="go-plan">Find plans</button>
+    <div id="plans"></div>
+  </div>
+  <div class="pane" id="p-pins">
+    <div class="sub"><span>Pinned places drive the per-event drive times and group load.</span></div>
+    <div id="pins"></div>
+    <div class="anchor" style="grid-template-columns:1fr 70px;margin-top:10px"><input id="pin-name" placeholder="Add a place, e.g. Brightleaf Square"><button class="btn" id="pin-add" style="margin:0;padding:8px">Pin</button></div>
+    <div class="sec" id="group-best"></div>
+  </div>
+</div>
+<datalist id="placelist"></datalist>
+
+<div id="card" class="glass"></div>
+
+<div id="time" class="glass">
+  <button id="play" title="Play / pause (space)">▶</button>
+  <div id="tl"><canvas id="tlc"></canvas></div>
+  <div id="speed"><button data-s="2">2h/s</button><button data-s="6" class="on">6h/s</button><button data-s="24">1d/s</button></div>
+</div>
+<div id="legend" class="glass">
+  <div><b>Size</b> crowd (actual if past, estimate if upcoming)</div>
+  <div><b>Glow</b> hype · <b>Shake</b> buzz momentum</div>
+  <div><span style="color:var(--crunch)">●</span> crunch &nbsp;<span style="color:var(--overlap)">━</span> overlap &nbsp;<span style="color:var(--busy)">◌</span> park haze (estimate)</div>
+</div>
+<div id="toasts"></div>
+<div id="status"></div>
+
+<script>
+const CAT = { music: [255,79,163], arts: [180,140,255], food: [255,179,71], sports: [79,209,255], family: [124,242,156],
+  outdoors: [61,220,132], community: [255,216,79], market: [255,138,91], nightlife: [199,125,255], talk: [155,179,255] };
+const PLAN_COLORS = [[122,162,255], [255,184,77], [92,230,170]];
+const KIND = { crunch: ['Crunch', 'var(--crunch)'], overlap: ['Overlap', 'var(--overlap)'], rain_risk: ['Rain risk', 'var(--rain)'],
+  likely_busy: ['Park haze', 'var(--busy)'], overhyped: ['Overhyped', '#ff7ab8'], sleeper: ['Sleeper hit', '#ffd84f'], easy_for_group: ['Easy for the group', '#9bb3ff'] };
+const $ = s => document.querySelector(s);
+const H = 3600e3;
+
+let D = null;                 // data from /api/data
+let S = { highlights: [], annotations: [], filters: {}, plan: null };
+let T = Date.now();           // current scrub time (ms, local)
+let playing = false, speed = 6, until = null, focusPlan = 0, selected = null, insFocus = null;
+let tween = null, localCmd = {};
+const ws = { sock: null };
+
+// ---------------------------------------------------------------- time helpers
+const dayStr = t => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; };
+const parseLocal = s => { const [d, tm = '00:00'] = s.split('T'); const [y, m, dd] = d.split('-').map(Number); const [h, mi] = tm.split(':').map(Number); return new Date(y, m-1, dd, h, mi).getTime(); };
+const minOfDay = t => { const d = new Date(t); return d.getHours() * 60 + d.getMinutes(); };
+const hm = m => { m = Math.round(m); const h = Math.floor(m / 60) % 24, mi = m % 60; return `${(h % 12) || 12}:${String(mi).padStart(2,'0')} ${h < 12 ? 'AM' : 'PM'}`; };
+const toMin = s => { const [h, m] = s.split(':').map(Number); return h * 60 + m; };
+const evStart = e => parseLocal(`${e.date}T${e.start}`);
+const evEnd = e => Math.max(parseLocal(`${e.date}T${e.end}`), evStart(e) + 30 * 60e3);
+function visibility(e, t) {
+  const s = evStart(e), en = evEnd(e);
+  if (t < s) return Math.max(0, 1 - (s - t) / H / 72) * 0.75;
+  if (t <= en) return 1;
+  return Math.max(0, 1 - (t - en) / H / 48);
+}
+const fmtN = n => n == null ? '—' : n >= 1000 ? (n / 1000).toFixed(n >= 10000 ? 0 : 1) + 'k' : String(n);
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+// ---------------------------------------------------------------- map
+const map = new maplibregl.Map({ container: 'map', style: 'https://tiles.openfreemap.org/styles/dark', center: [-78.82, 35.88], zoom: 9.6, attributionControl: { compact: true } });
+const overlay = new deck.MapboxOverlay({ interleaved: false, layers: [], getCursor: ({ isHovering }) => isHovering ? 'pointer' : 'grab' });
+map.addControl(overlay);
+const noteMarkers = [];
+
+function toast(html, err) {
+  const el = document.createElement('div');
+  el.className = 'toast' + (err ? ' err' : '');
+  el.innerHTML = html;
+  $('#toasts').appendChild(el);
+  setTimeout(() => el.remove(), 4200);
+}
+
+// ---------------------------------------------------------------- server link
+function connect() {
+  const s = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
+  ws.sock = s;
+  s.onmessage = ev => handle(JSON.parse(ev.data));
+  s.onclose = () => { $('#status').textContent = 'reconnecting to server…'; setTimeout(connect, 1500); };
+  s.onopen = () => { $('#status').textContent = ''; sendView(); };
+}
+function send(obj) { if (ws.sock && ws.sock.readyState === 1) ws.sock.send(JSON.stringify(obj)); }
+function cmd(tool, args = {}) { localCmd[tool] = Date.now(); send({ type: 'cmd', tool, args }); }
+let viewTimer = 0;
+function sendView() {
+  clearTimeout(viewTimer);
+  viewTimer = setTimeout(() => {
+    const b = map.getBounds(), c = map.getCenter();
+    send({ type: 'view', center: [c.lng, c.lat], zoom: map.getZoom(), pitch: map.getPitch(), bearing: map.getBearing(),
+      bounds: [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()], time: new Date(T - new Date(T).getTimezoneOffset() * 60e3).toISOString().slice(0, 16) });
+  }, 300);
+}
+map.on('moveend', sendView);
+
+function setTime(t, animate) {
+  const [lo, hi] = D ? [parseLocal(D.range[0]), parseLocal(D.range[1]) + 24 * H - 1] : [t, t];
+  t = Math.min(hi, Math.max(lo, t));
+  if (animate) { tween = { from: T, to: t, t0: performance.now(), dur: 1400 }; return; }
+  T = t; onTime();
+}
+
+function handle(m) {
+  if (m.type === 'state') return applyState(m.state, true);
+  if (m.type === 'data') { D = m.payload; rebuildStatic(); return; }
+  if (m.type === 'error') return toast(`⚠ ${esc(m.tool)}: ${esc(m.error)}`, true);
+  if (m.type !== 'cmd') return;
+  const a = m.args || {}, mine = Date.now() - (localCmd[m.tool] || 0) < 3000;
+  if (!mine && !['get_view', 'list_visible_events', 'query', 'rules'].includes(m.tool))
+    toast(`<b>agent</b> · ${esc(m.tool)} ${esc(summarize(m.tool, a))}`);
+  if (m.tool === 'query' && !mine) toast(`<b>agent</b> · query <span class="mono">${esc(a.q)}</span> → ${m.result.count} answer${m.result.count === 1 ? '' : 's'}`);
+  switch (m.tool) {
+    case 'fly_to': map.flyTo({ center: m.state.center, zoom: m.state.zoom, pitch: m.state.pitch || 0, duration: 2200, essential: true }); break;
+    case 'set_time': playing = false; setTime(parseLocal(m.state.time), true); break;
+    case 'play': speed = m.state.speed || 6; until = m.state.until ? parseLocal(m.state.until) : null; playing = true; break;
+    case 'pause': playing = false; break;
+    case 'plan': S.plan = m.state.plan; focusPlan = 0; renderPlans(); tab('plan'); playPlan(); break;
+  }
+  applyState(m.state, false);
+}
+function summarize(tool, a) {
+  if (tool === 'set_time') return a.time;
+  if (tool === 'fly_to') return a.place || a.event_id || `${(+a.lat).toFixed(3)}, ${(+a.lng).toFixed(3)}`;
+  if (tool === 'highlight') return a.clear ? 'clear' : `${(a.event_ids || []).length} events`;
+  if (tool === 'annotate') return a.clear ? 'clear' : `“${(a.text || '').slice(0, 40)}”`;
+  if (tool === 'plan') return `${a.day} ${a.start}–${a.end}`;
+  if (tool === 'add_pin') return a.name;
+  return '';
+}
+function applyState(st, initial) {
+  S.highlights = st.highlights || []; S.filters = st.filters || {};
+  if (JSON.stringify(st.annotations || []) !== JSON.stringify(S.annotations)) { S.annotations = st.annotations || []; drawNotes(); }
+  if (st.plan && st.plan !== S.plan && initial) { S.plan = st.plan; renderPlans(); }
+  if (initial) {
+    map.jumpTo({ center: st.center, zoom: st.zoom, pitch: st.pitch || 0, bearing: st.bearing || 0 });
+    T = parseLocal(st.time); speed = st.speed || 6; playing = !!st.playing; onTime();
+  }
+}
+
+function drawNotes() {
+  noteMarkers.splice(0).forEach(mk => mk.remove());
+  for (const n of S.annotations) {
+    if (n.lat == null) continue;
+    const el = document.createElement('div');
+    el.className = 'note';
+    el.innerHTML = `<div class="who">Claude</div>${esc(n.text)}${n.rule ? `<div class="rule mono">${esc(n.rule)}</div>` : ''}`;
+    noteMarkers.push(new maplibregl.Marker({ element: el, anchor: 'bottom' }).setLngLat([n.lng, n.lat]).addTo(map));
+  }
+}
+
+// ---------------------------------------------------------------- derived per-day data
+let byDay = {}, insByDay = {}, dayHist = [], rangeLo = 0, rangeHi = 0;
+function rebuildStatic() {
+  rangeLo = parseLocal(D.range[0]); rangeHi = parseLocal(D.range[1]) + 24 * H - 1;
+  byDay = {}; insByDay = {};
+  for (const e of D.events) (byDay[e.date] ||= []).push(e);
+  for (const i of D.insights) (insByDay[i.day] ||= []).push(i);
+  dayHist = [];
+  for (let t = rangeLo; t <= rangeHi; t += 24 * H) {
+    const k = dayStr(t), evs = byDay[k] || [];
+    dayHist.push({ day: k, t, crowd: evs.reduce((s, e) => s + e.crowd, 0), crunch: (insByDay[k] || []).some(i => i.kind === 'crunch'),
+      weekend: [0, 6].includes(new Date(t).getDay()) });
+  }
+  $('#placelist').innerHTML = D.pins.map(p => `<option value="${esc(p.name)}">`).join('');
+  if (!$('#pl-day').value) $('#pl-day').value = nextSaturday();
+  renderPins(); renderQuick(); onTime();
+}
+const nextSaturday = () => { const d = new Date(parseLocal(D.today)); d.setDate(d.getDate() + ((6 - d.getDay() + 7) % 7)); return dayStr(d.getTime()); };
+
+function passesFilter(e) {
+  const f = S.filters || {};
+  if (f.categories && f.categories.length && !f.categories.includes(e.category)) return false;
+  if (f.min_hype && (e.hype?.score || 1) < f.min_hype) return false;
+  if (f.area && e.area !== f.area) return false;
+  if (f.text && !(e.name + ' ' + e.venue).toLowerCase().includes(String(f.text).toLowerCase())) return false;
+  return true;
+}
+
+// ---------------------------------------------------------------- per-frame rendering
+let lastFrame = performance.now(), frameN = 0;
+function frame(now) {
+  const dt = (now - lastFrame) / 1000; lastFrame = now;
+  if (tween) {
+    const p = Math.min(1, (now - tween.t0) / tween.dur), e = p < .5 ? 4 * p ** 3 : 1 - (-2 * p + 2) ** 3 / 2;
+    T = tween.from + (tween.to - tween.from) * e; onTime(true);
+    if (p >= 1) { tween = null; sendView(); }
+  } else if (playing && D) {
+    T += dt * speed * H;
+    if ((until && T >= until) || T >= rangeHi) { T = Math.min(T, until || rangeHi); playing = false; sendView(); }
+    onTime(true);
+  }
+  $('#play').textContent = playing ? '❚❚' : '▶';
+  if (D) overlay.setProps({ layers: layers(now / 1000) });
+  frameN++;
+  requestAnimationFrame(frame);
+}
+
+function layers(sec) {
+  const day = dayStr(T), zoom = map.getZoom(), lat = map.getCenter().lat;
+  const mpp = 156543.03 * Math.cos(lat * Math.PI / 180) / 2 ** zoom;        // meters per pixel
+  const zf = Math.max(.6, Math.min(1.5, 1 + (zoom - 10) * .16));
+  const vis = D.events.map(e => [e, visibility(e, T)]).filter(([e, v]) => v > 0.02 && passesFilter(e));
+  const ins = insByDay[day] || [];
+  const rainIds = new Set(ins.filter(i => i.kind === 'rain_risk').flatMap(i => i.events));
+  // the few most "in the zeitgeist" upcoming events shake hardest; speed follows momentum
+  const upcoming = vis.filter(([e]) => !e.past).sort((a, b) => score(b) - score(a));
+  const shakers = new Map(upcoming.slice(0, 5).map(([e], k) => [e.id, 1 - k * .12]));
+  function score([e, v]) { const h = e.hype || {}; return v * (h.score || 1) * (1 + Math.max(0, h.momentum || 0)); }
+  const pos = e => {
+    if (e.past) return [e.lng, e.lat];
+    const h = e.hype || {}, amp = (shakers.get(e.id) || 0) * (1.5 + (h.score || 1) * 1.1) + ((h.score || 1) >= 4 ? .6 : 0);
+    if (!amp) return [e.lng, e.lat];
+    const w = 5 + 14 * Math.max(0, h.momentum || 0), ph = (e.lat * 997 + e.lng * 131) % 6.28;
+    const dx = Math.sin(sec * w + ph) * amp * mpp, dy = Math.cos(sec * w * 1.31 + ph) * amp * .6 * mpp;
+    return [e.lng + dx / (111320 * Math.cos(e.lat * Math.PI / 180)), e.lat + dy / 110540];
+  };
+  const radius = (e, v) => (3 + Math.min(26, Math.sqrt(e.crowd) / 5)) * zf * (e.past ? 1 : (.45 + .55 * v));
+  const color = (e, v, a) => { const c = CAT[e.category] || [200, 200, 220]; const g = e.past ? .55 : 1; return [c[0] * g + 255 * (1 - g) * .35, c[1] * g + 255 * (1 - g) * .35, c[2] * g + 255 * (1 - g) * .35, a * v * (rainIds.has(e.id) ? .45 : 1)]; };
+
+  const wx = D.weather[day] || {};
+  const tint = Object.entries(D.areas).flatMap(([ar, [la, lo]]) => {
+    const w = wx[ar]; if (!w) return [];
+    const c = w.rain >= 50 ? [80, 140, 255] : (w.rain < 30 && w.code <= 3 ? [255, 196, 70] : [150, 155, 175]);
+    const a = w.rain >= 50 ? 6 + w.rain * .1 : 8;
+    return [16000, 12000, 8000].map(r => ({ p: [lo, la], r, c: [...c, a] }));
+  });
+  const busy = ins.filter(i => i.kind === 'likely_busy').map(i => D.parks.find(p => p.name === i.park)).filter(Boolean);
+  const crunch = ins.filter(i => i.kind === 'crunch');
+  const pulse = (Math.sin(sec * 3) + 1) / 2;
+  const overlaps = ins.filter(i => i.kind === 'overlap').map(i => i.events.map(id => D.events.find(e => e.id === id))).filter(x => x.every(Boolean));
+  const hl = new Set(S.highlights);
+  const seenV = new Set();
+  const labels = vis.filter(([e, v]) => v > .6).sort((a, b) => score(b) * Math.sqrt(b[0].crowd) - score(a) * Math.sqrt(a[0].crowd))
+    .filter(([e]) => !seenV.has(e.venue) && seenV.add(e.venue)).slice(0, zoom > 11.5 ? 14 : 7);
+
+  const L = [
+    new deck.ScatterplotLayer({ id: 'weather', data: tint, getPosition: d => d.p, getRadius: d => d.r, radiusUnits: 'meters', getFillColor: d => d.c, updateTriggers: { getFillColor: day } }),
+    new deck.ScatterplotLayer({ id: 'haze', data: busy.flatMap(p => [1, .7, .45].map(k => ({ p, k }))), getPosition: d => [d.p.lng, d.p.lat],
+      getRadius: d => (900 + d.p.pop * 260) / d.k * (1 + .06 * Math.sin(sec * 1.2 + d.k * 3)), radiusUnits: 'meters', getFillColor: d => [190, 255, 210, 16 + 14 * d.k], updateTriggers: { getRadius: sec } }),
+    new deck.TextLayer({ id: 'haze-label', data: busy, getPosition: p => [p.lng, p.lat], getText: p => `${p.name}\nlikely busy (estimate)`, getSize: 11, getColor: [190, 255, 210, 200],
+      fontFamily: '-apple-system, Helvetica, sans-serif', getPixelOffset: [0, 28], outlineWidth: 2, outlineColor: [0, 0, 0, 200], fontSettings: { sdf: true } }),
+    new deck.ScatterplotLayer({ id: 'crunch', data: crunch, getPosition: i => [D.areas[i.area][1], D.areas[i.area][0]], getRadius: 3200 + 900 * pulse, radiusUnits: 'meters',
+      stroked: true, filled: true, getFillColor: [255, 77, 94, 26 + 30 * pulse], getLineColor: [255, 77, 94, 220], lineWidthUnits: 'pixels', getLineWidth: 2, updateTriggers: { getRadius: sec, getFillColor: sec } }),
+    new deck.TextLayer({ id: 'crunch-label', data: crunch, getPosition: i => [D.areas[i.area][1], D.areas[i.area][0]], getText: i => `CRUNCH · ${i.area}\n${i.load.toLocaleString()} out tonight`,
+      getSize: 13, getColor: [255, 140, 150, 255], fontWeight: 700, getPixelOffset: [0, -70], fontFamily: '-apple-system, Helvetica, sans-serif', outlineWidth: 3, outlineColor: [0, 0, 0, 220], fontSettings: { sdf: true } }),
+    new deck.LineLayer({ id: 'overlap', data: overlaps, getSourcePosition: d => [d[0].lng, d[0].lat], getTargetPosition: d => [d[1].lng, d[1].lat], getColor: [255, 159, 67, 220], getWidth: 3 }),
+    new deck.ScatterplotLayer({ id: 'glow', data: vis.filter(([e]) => (e.hype?.score || 1) >= 2), getPosition: ([e]) => pos(e), radiusUnits: 'pixels',
+      getRadius: ([e, v]) => radius(e, v) * (1.35 + (e.hype?.score || 1) * .22), getFillColor: ([e, v]) => color(e, v, (e.past ? 18 : 30) + (e.hype?.score || 1) * 12),
+      updateTriggers: { getPosition: sec, getRadius: [T, zoom], getFillColor: [T, day] } }),
+    new deck.ScatterplotLayer({ id: 'dots', data: vis, pickable: true, getPosition: ([e]) => pos(e), radiusUnits: 'pixels', getRadius: ([e, v]) => radius(e, v),
+      stroked: true, lineWidthUnits: 'pixels', getLineWidth: ([e]) => rainIds.has(e.id) ? 2 : 1, getLineColor: ([e, v]) => rainIds.has(e.id) ? [90, 167, 255, 255 * v] : [255, 255, 255, 90 * v],
+      getFillColor: ([e, v]) => color(e, v, 215), onClick: ({ object }) => object && openCard(object[0]),
+      updateTriggers: { getPosition: sec, getRadius: [T, zoom], getFillColor: [T, day, S.filters], getLineColor: [T, day] } }),
+    new deck.ScatterplotLayer({ id: 'highlight', data: D.events.filter(e => hl.has(e.id) || e.id === selected), getPosition: e => pos(e), radiusUnits: 'pixels',
+      getRadius: e => radius(e, 1) + 7 + 4 * pulse, stroked: true, filled: false, lineWidthUnits: 'pixels', getLineWidth: 2.5, getLineColor: e => e.id === selected ? [255, 255, 255, 255] : [255, 230, 120, 255],
+      updateTriggers: { getRadius: sec, getPosition: sec } }),
+    new deck.TextLayer({ id: 'labels', data: labels, getPosition: ([e]) => [e.lng, e.lat], getText: ([e]) => e.name.length > 34 ? e.name.slice(0, 32) + '…' : e.name,
+      getSize: 12, getColor: ([e, v]) => [235, 238, 248, 255 * Math.min(1, v * 1.2)], getPixelOffset: ([e, v]) => [0, radius(e, v) + 12], fontFamily: '-apple-system, Helvetica, sans-serif',
+      outlineWidth: 2.5, outlineColor: [0, 0, 0, 230], fontSettings: { sdf: true }, updateTriggers: { getColor: T, getPixelOffset: [T, zoom] } }),
+    new deck.ScatterplotLayer({ id: 'pins', data: D.pins, getPosition: p => [p.lng, p.lat], getRadius: 6, radiusUnits: 'pixels', getFillColor: [255, 255, 255, 255], stroked: true, getLineColor: [122, 162, 255, 255], lineWidthUnits: 'pixels', getLineWidth: 3 }),
+    new deck.TextLayer({ id: 'pin-labels', data: D.pins, getPosition: p => [p.lng, p.lat], getText: p => p.name, getSize: 11, getColor: [170, 195, 255, 255], getPixelOffset: [0, -16],
+      fontFamily: '-apple-system, Helvetica, sans-serif', outlineWidth: 2.5, outlineColor: [0, 0, 0, 230], fontSettings: { sdf: true } }),
+  ];
+  const P = S.plan;
+  if (P && P.plans.length) {
+    const onDay = P.day === day, m = minOfDay(T);
+    P.plans.forEach((p, k) => {
+      const c = PLAN_COLORS[k % 3], on = k === focusPlan;
+      L.push(new deck.PathLayer({ id: 'route' + k, data: p.legs, getPath: d => d, getColor: [...c, on ? 120 : 45], getWidth: on ? 4 : 2, widthUnits: 'pixels', capRounded: true, jointRounded: true }));
+      if (onDay) L.push(new deck.TripsLayer({ id: 'trip' + k, data: [p.trip], getPath: d => d.map(x => [x[0], x[1]]), getTimestamps: d => d.map(x => x[2]), getColor: c,
+        currentTime: m, trailLength: 50, widthUnits: 'pixels', getWidth: on ? 7 : 4, capRounded: true, jointRounded: true, fadeTrail: true, updateTriggers: { currentTime: m } }));
+    });
+    const fp = P.plans[focusPlan];
+    if (fp) {
+      const stops = fp.stops.map((s, k) => { const e = D.events.find(x => x.id === s.id); const a = P.anchors.find((x, j) => s.id === `anchor${j + 1}`); return { k: k + 1, s, p: e ? [e.lng, e.lat] : a ? [a.lng, a.lat] : null }; }).filter(x => x.p);
+      stops.push({ k: '⚑', s: null, p: [P.anchors.at(-1).lng, P.anchors.at(-1).lat] }, { k: '●', s: null, p: [P.start_place.lng, P.start_place.lat] });
+      L.push(new deck.TextLayer({ id: 'stops', data: stops, getPosition: d => d.p, getText: d => d.s ? `${d.k}  ${hm(d.s.arrive)}` : d.k === '⚑' ? `⚑ by ${hm(P.anchors.at(-1).by)}` : `start ${hm(toMin(P.start))}`,
+        getSize: 13, fontWeight: 700, getColor: [...PLAN_COLORS[focusPlan % 3], 255], getPixelOffset: [0, -22], background: true, getBackgroundColor: [10, 12, 20, 220], backgroundPadding: [6, 3],
+        fontFamily: '-apple-system, Helvetica, sans-serif', characterSet: 'auto' }));
+    }
+  }
+  return L;
+}
+
+// ---------------------------------------------------------------- time UI
+const tlc = $('#tlc'), tctx = tlc.getContext('2d');
+function onTime(fromFrame) {
+  if (!D) return;
+  const d = new Date(T), day = dayStr(T);
+  $('#clock').textContent = d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }) + ' · ' + d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+  const days = Math.round((parseLocal(day) - parseLocal(D.today)) / 24 / H);
+  $('#rel').textContent = days === 0 ? 'today' : days > 0 ? `in ${days} day${days > 1 ? 's' : ''} · forecast` : `${-days} day${days < -1 ? 's' : ''} ago · observed`;
+  const wx = D.weather[day] || {};
+  $('#wx').innerHTML = Object.entries(wx).map(([ar, w]) => `<span class="wx">${w.rain >= 50 ? '🌧' : w.code <= 1 ? '☀️' : w.code <= 3 ? '⛅' : '☁️'} ${ar} ${Math.round(w.tmax)}° · ${w.rain}%</span>`).join('') || '<span class="wx">no weather for this day</span>';
+  drawTimeline();
+  if (onTime.day !== day || !fromFrame) { onTime.day = day; renderInsights(); }
+  if (!fromFrame) sendView();
+}
+function drawTimeline() {
+  const r = tlc.getBoundingClientRect(), dpr = devicePixelRatio;
+  if (tlc.width !== r.width * dpr) { tlc.width = r.width * dpr; tlc.height = r.height * dpr; }
+  const W = r.width, Hh = r.height, c = tctx;
+  c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, W, Hh);
+  const x = t => (t - rangeLo) / (rangeHi - rangeLo) * W, base = Hh - 22, maxC = Math.max(...dayHist.map(d => d.crowd), 1);
+  const today = parseLocal(D.today);
+  for (const d of dayHist) {
+    const x0 = x(d.t), w = x(d.t + 24 * H) - x0;
+    if (d.weekend) { c.fillStyle = 'rgba(255,255,255,.035)'; c.fillRect(x0, 6, w, base - 6); }
+    const h = Math.sqrt(d.crowd / maxC) * (base - 14);
+    c.fillStyle = d.t < today ? 'rgba(160,170,200,.35)' : 'rgba(122,162,255,.55)';
+    c.fillRect(x0 + 1, base - h, Math.max(1, w - 2), h);
+    if (d.crunch) { c.fillStyle = '#ff4d5e'; c.beginPath(); c.arc(x0 + w / 2, base - h - 6, 3, 0, 7); c.fill(); }
+    const dd = new Date(d.t);
+    if (dd.getDay() === 1) { c.fillStyle = '#8a90a6'; c.font = '10px -apple-system, sans-serif'; c.fillText(dd.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }), x0 + 2, Hh - 6); }
+  }
+  c.strokeStyle = 'rgba(255,255,255,.5)'; c.setLineDash([3, 3]); c.beginPath(); c.moveTo(x(today), 4); c.lineTo(x(today), base); c.stroke(); c.setLineDash([]);
+  c.fillStyle = '#cfd5ea'; c.font = '600 10px -apple-system, sans-serif'; c.fillText('TODAY', x(today) + 4, 12);
+  if (S.plan) { const pd = parseLocal(S.plan.day); c.fillStyle = 'rgba(122,162,255,.25)'; c.fillRect(x(pd + toMin(S.plan.start) * 60e3), 4, Math.max(2, x(pd + toMin(S.plan.end) * 60e3) - x(pd + toMin(S.plan.start) * 60e3)), base - 4); }
+  const xt = x(T);
+  c.fillStyle = '#fff'; c.fillRect(xt - 1, 0, 2, base + 4);
+  c.beginPath(); c.arc(xt, base + 4, 6, 0, 7); c.fill();
+}
+function scrubAt(clientX) { const r = tlc.getBoundingClientRect(); playing = false; tween = null; setTime(rangeLo + (clientX - r.left) / r.width * (rangeHi - rangeLo)); }
+let dragging = false;
+$('#tl').addEventListener('pointerdown', e => { if (e.target.closest('#speed')) return; dragging = true; $('#tl').setPointerCapture(e.pointerId); scrubAt(e.clientX); });
+$('#tl').addEventListener('pointermove', e => dragging && scrubAt(e.clientX));
+$('#tl').addEventListener('pointerup', () => { dragging = false; sendView(); });
+$('#play').onclick = () => { playing = !playing; until = null; if (playing && T >= rangeHi - H) T = rangeLo; };
+document.querySelectorAll('#speed button').forEach(b => b.onclick = () => { speed = +b.dataset.s; document.querySelectorAll('#speed button').forEach(x => x.classList.toggle('on', x === b)); });
+addEventListener('keydown', e => {
+  if (e.target.matches('input')) return;
+  if (e.code === 'Space') { e.preventDefault(); $('#play').click(); }
+  if (e.code === 'ArrowRight') setTime(T + (e.shiftKey ? 24 : 1) * H);
+  if (e.code === 'ArrowLeft') setTime(T - (e.shiftKey ? 24 : 1) * H);
+  if (e.code === 'Escape') closeCard();
+});
+addEventListener('resize', () => D && drawTimeline());
+
+// ---------------------------------------------------------------- insights
+function ruleBlock(i) {
+  return `<details class="why"><summary>rule that fired</summary><div class="rule mono">${i.doc ? `<span class="doc">${esc(i.doc)}</span>` : ''}${esc(shorten(i.ground || i.rule || i.fact))}</div></details>`;
+}
+function shorten(s) {
+  // replace long event ids with event names for readability
+  return String(s).replace(/"([a-z0-9-]{12,})"/g, (m, id) => { const e = D.events.find(x => x.id === id); return e ? `"${e.name.length > 28 ? e.name.slice(0, 26) + '…' : e.name}"` : m; });
+}
+function insightText(i) {
+  const ev = id => D.events.find(e => e.id === id), n = id => ev(id)?.name || id;
+  switch (i.kind) {
+    case 'crunch': return [`${i.area} is jammed tonight`, `${i.load.toLocaleString()} people at evening events. Expect parking and traffic trouble near ${i.events.slice(0, 2).map(id => ev(id)?.venue).filter(Boolean).join(' and ')}.`];
+    case 'overlap': return [`${n(i.events[0])} × ${n(i.events[1])}`, `Nearby, at the same time: ${fmtN(ev(i.events[0])?.crowd)} + ${fmtN(ev(i.events[1])?.crowd)} people. Leave early, park once.`];
+    case 'rain_risk': return [n(i.events[0]), `Outdoor, ${i.rain}% chance of rain.`];
+    case 'likely_busy': return [i.park, 'Nice weather on a weekend: expect a crowd. Estimate from weather, day and park popularity.'];
+    case 'overhyped': { const e = ev(i.events[0]); return [e.name, `Hype ${e.hype.score}/5, but ${fmtN(e.crowd_actual)} came of ${fmtN(e.crowd_expected)} expected.`]; }
+    case 'sleeper': { const e = ev(i.events[0]); return [e.name, `Hype ${e.hype.score}/5, yet ${fmtN(e.crowd_actual)} came (expected ${fmtN(e.crowd_expected)}).`]; }
+    case 'easy_for_group': return [n(i.events[0]), 'Every pinned place is within 30 minutes.'];
+  }
+  return [i.kind, ''];
+}
+function renderInsights() {
+  const all = $('#ins-all').checked, day = dayStr(T);
+  let list = all ? D.insights.slice() : (insByDay[day] || []).slice();
+  const order = { crunch: 0, overlap: 1, rain_risk: 2, likely_busy: 3, overhyped: 4, sleeper: 5, easy_for_group: 6 };
+  list.sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : 0) * (all ? 1 : 0) || order[a.kind] - order[b.kind]);
+  list = list.slice(0, 80);
+  $('#ins-count').textContent = `${list.length} insight${list.length === 1 ? '' : 's'} ${all ? 'in range' : 'on ' + new Date(T).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })}`;
+  $('#ins').innerHTML = list.map((i, k) => { const [t, d] = insightText(i), [label, col] = KIND[i.kind];
+    return `<div class="ins ${insFocus === i ? 'on' : ''}" data-k="${k}"><div class="k" style="color:${col}">${label}${all ? ` · ${i.day}` : ''}</div><div class="t">${esc(t)}</div><div class="d">${esc(d)}</div>${ruleBlock(i)}</div>`; }).join('')
+    || '<div class="empty">Nothing flagged on this day. Scrub the timeline (red dots mark crunch nights) or tick “whole range”.</div>';
+  $('#ins').querySelectorAll('.ins').forEach(el => el.onclick = ev => { if (ev.target.closest('details')) return; focusInsight(list[+el.dataset.k]); });
+}
+function focusInsight(i) {
+  insFocus = i;
+  const evs = (i.events || []).map(id => D.events.find(e => e.id === id)).filter(Boolean);
+  setTime(parseLocal(`${i.day}T${i.kind === 'likely_busy' ? '13:00' : i.kind === 'crunch' ? '19:30' : evs[0] ? evs[0].start : '19:00'}`), true);
+  cmd('highlight', { event_ids: evs.map(e => e.id) });
+  if (i.kind === 'crunch') map.flyTo({ center: [D.areas[i.area][1], D.areas[i.area][0]], zoom: 12.2, duration: 1800 });
+  else if (i.kind === 'likely_busy') { const p = D.parks.find(p => p.name === i.park); map.flyTo({ center: [p.lng, p.lat], zoom: 12.5, duration: 1800 }); }
+  else if (evs.length) map.flyTo({ center: [evs.reduce((s, e) => s + e.lng, 0) / evs.length, evs.reduce((s, e) => s + e.lat, 0) / evs.length], zoom: 13.2, duration: 1800 });
+  if (evs.length === 1) openCard(evs[0]);
+  renderInsights();
+}
+$('#ins-all').onchange = renderInsights;
+function renderQuick() {
+  const sat = nextSaturday();
+  $('#quick').innerHTML = `<button class="chip" id="q-jam">Where will Saturday be jammed?</button><button class="chip" id="q-today">Today</button><button class="chip" id="q-hype">Was the hype right?</button>`;
+  $('#q-today').onclick = () => setTime(parseLocal(`${D.today}T19:00`), true);
+  $('#q-jam').onclick = () => {
+    const c = (insByDay[sat] || []).filter(i => i.kind === 'crunch').sort((a, b) => b.load - a.load)[0]
+      || D.insights.filter(i => i.kind === 'crunch' && i.day >= D.today).sort((a, b) => a.day < b.day ? -1 : 1)[0];
+    if (c) focusInsight(c); else { setTime(parseLocal(`${sat}T19:30`), true); toast('No crunch flagged for Saturday evening.'); }
+  };
+  $('#q-hype').onclick = () => { $('#ins-all').checked = true; renderInsights(); const i = D.insights.find(i => i.kind === 'overhyped' || i.kind === 'sleeper'); if (i) focusInsight(i); };
+}
+
+// ---------------------------------------------------------------- event card
+function openCard(e) {
+  selected = e.id;
+  const h = e.hype || {}, wx = (D.weather[e.date] || {})[e.area], c = CAT[e.category] || [200, 200, 200];
+  const rules = D.insights.filter(i => (i.events || []).includes(e.id));
+  const pct = e.crowd_actual && e.crowd_expected ? Math.min(100, e.crowd_actual / e.crowd_expected * 100) : null;
+  const drives = Object.entries(e.drive || {}).filter(([, m]) => m != null);
+  $('#card').innerHTML = `<button class="x" onclick="closeCard()">×</button>
+    <span class="cat" style="background:rgba(${c},.18);color:rgb(${c})">${esc(e.category)}</span>${e.past ? ' <span class="cat" style="background:rgba(255,255,255,.08);color:var(--muted)">past</span>' : ''}
+    <h2>${esc(e.name)}</h2>
+    <div class="meta">${esc(e.venue)} · ${esc(e.area)}<br>${new Date(parseLocal(e.date)).toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' })} · ${hm(toMin(e.start))}–${hm(toMin(e.end))}${e.kind === 'window' ? ' (drop in)' : ''}</div>
+    <div class="sec"><h4>Crowd</h4>
+      ${e.crowd_actual ? `<b>${e.crowd_actual.toLocaleString()}</b> attended · expected ${fmtN(e.crowd_expected)}<div class="bar"><i style="width:${pct}%;background:${pct < 60 ? '#ff7ab8' : '#7cf29c'}"></i></div>` : `<b>~${(e.crowd_expected || 0).toLocaleString()}</b> expected`}
+      <div class="meta">${esc(e.crowd_source)}</div></div>
+    <div class="sec"><h4>Hype</h4><div class="hype">${[1, 2, 3, 4, 5].map(k => `<i class="${k <= (h.score || 1) ? 'on' : ''}"></i>`).join('')}</div>
+      <div style="margin-top:6px">${esc(h.reason || '')}</div>
+      <div class="meta" style="margin-top:4px">${h.volume ?? 0} results · momentum ${h.momentum > .1 ? '↑ rising' : h.momentum < -.1 ? '↓ cooling' : '→ steady'} (${h.recent ?? 0} vs ${h.prev ?? 0} articles/week)${(h.local_mentions || []).length ? '<br>local: ' + h.local_mentions.map(esc).join(', ') : ''}${(h.signals || []).length ? '<br>signals: ' + h.signals.map(esc).join(', ') : ''}</div></div>
+    <div class="sec"><h4>Weather</h4>${wx ? `${Math.round(wx.tmax)}°F · ${wx.rain}% rain${wx.source ? ` · ${wx.source}` : ''}${e.outdoor ? ' · outdoor' : ' · indoor'}${e.outdoor && wx.rain >= 50 ? '<div class="warn">Outdoor and likely wet.</div>' : ''}` : 'no data'}</div>
+    <div class="sec"><h4>Getting there</h4><div class="kv"><span>Parking</span><span>${esc(e.parking)}</span><span>Transit</span><span>${esc(e.transit)}</span></div>
+      ${drives.length ? `<div class="kv" style="margin-top:8px">${drives.map(([p, m]) => `<span>${esc(p)}</span><span>${m} min</span>`).join('')}</div><div class="meta" style="margin-top:6px">Group load ${e.group_load ?? '—'} min total</div>` : ''}</div>
+    ${rules.length ? `<div class="sec"><h4>Rules that fired</h4>${rules.map(i => `<div style="margin-bottom:8px"><b style="color:${KIND[i.kind][1]}">${KIND[i.kind][0]}</b>${ruleBlock(i).replace('<details class="why">', '<details class="why" open>')}</div>`).join('')}</div>` : ''}
+    <div class="sec meta">${esc(e.summary)}${e.url ? ` <a href="${esc(e.url)}" target="_blank" rel="noopener" style="color:var(--accent)">source</a>` : ''}</div>`;
+  $('#card').classList.add('on');
+}
+function closeCard() { selected = null; $('#card').classList.remove('on'); }
+window.closeCard = closeCard;
+
+// ---------------------------------------------------------------- planning
+function anchorRow(place = '', time = '17:00') {
+  const el = document.createElement('div'); el.className = 'anchor';
+  el.innerHTML = `<input class="a-place" list="placelist" value="${esc(place)}" placeholder="Place"><input class="a-time" type="time" value="${time}"><button title="remove">×</button>`;
+  el.querySelector('button').onclick = () => el.remove();
+  $('#anchors').appendChild(el);
+}
+$('#add-anchor').onclick = () => anchorRow('', '15:00');
+$('#go-plan').onclick = () => {
+  const anchors = [...document.querySelectorAll('.anchor')].filter(a => a.querySelector('.a-place')).map(a => ({ place: a.querySelector('.a-place').value, time: a.querySelector('.a-time').value })).filter(a => a.place);
+  $('#plans').innerHTML = '<div class="empty">Searching chains with Datalog…</div>';
+  cmd('plan', { day: $('#pl-day').value, start: $('#pl-from').value, end: $('#pl-to').value, start_place: $('#pl-start').value, anchors });
+};
+function renderPlans() {
+  const P = S.plan;
+  if (!P) return;
+  $('#pl-day').value = P.day;
+  if (!P.plans.length) { $('#plans').innerHTML = '<div class="empty">No chain of events fits that window and anchor. Try a longer window or a later anchor.</div>'; return; }
+  $('#plans').innerHTML = `<div class="sub" style="margin-top:12px"><span>${P.candidates} valid chains · ${P.fits.length} events fit</span></div>` + P.plans.map((p, k) => {
+    const c = PLAN_COLORS[k % 3];
+    const steps = [`<div><b>${hm(toMin(P.start))}</b> leave ${esc(P.start_place.name)}</div>`];
+    p.stops.forEach((s, j) => { steps.push(`<div class="drive">${s.drive} min drive</div>`); steps.push(`<div><b>${hm(s.arrive)}–${hm(s.leave)}</b> ${esc(p.names[j])}</div>`); });
+    steps.push(`<div class="drive">${p.final_drive} min drive</div><div><b>${hm(p.stops.at(-1).leave + p.final_drive)}</b> at ${esc(P.anchors.at(-1).name)} (${p.slack} min early)</div>`);
+    return `<div class="plan ${k === focusPlan ? 'on' : ''}" style="--pc:rgb(${c})" data-k="${k}"><div class="top"><b>Plan ${k + 1}</b><span class="score">score ${p.score}</span></div>
+      <div class="ex">${esc(p.explanation)}</div><div class="steps">${steps.join('')}</div>
+      <div class="bd">${Object.entries(p.breakdown).map(([n, v]) => `<span>${n} ${v > 0 ? '+' : ''}${v}</span>`).join('')}</div>
+      <details class="why"><summary>why it's valid (${p.proof.length} rules)</summary>${p.proof.map(r => `<div class="rule mono">${r.doc ? `<span class="doc">${esc(r.doc)}</span>` : ''}${esc(shorten(compactPath(r.ground || r.fact)))}</div>`).join('')}</details></div>`;
+  }).join('');
+  $('#plans').querySelectorAll('.plan').forEach(el => el.onclick = ev => { if (ev.target.closest('details')) return; focusPlan = +el.dataset.k; renderPlans(); playPlan(); });
+}
+const compactPath = s => String(s).replace(/"(\/[^"]+)"/g, (m, p) => `"${p.split('/').filter(Boolean).map((id, k) => `#${k + 1}`).join('/')}"`);
+function playPlan() {
+  const P = S.plan; if (!P || !P.plans.length) return;
+  const p = P.plans[focusPlan], pts = p.trip.map(x => [x[0], x[1]]);
+  const b = pts.reduce((b, q) => b.extend(q), new maplibregl.LngLatBounds(pts[0], pts[0]));
+  map.fitBounds(b, { padding: { top: 120, bottom: 200, left: 420, right: 80 }, duration: 1600, maxZoom: 13 });
+  T = parseLocal(`${P.day}T${P.start}`); until = parseLocal(`${P.day}T${P.end}`); speed = 1.2; playing = true; onTime();
+}
+
+// ---------------------------------------------------------------- pins
+function renderPins() {
+  $('#pins').innerHTML = D.pins.map(p => `<div class="pin"><span>📍 ${esc(p.name)}</span><button data-n="${esc(p.name)}">remove</button></div>`).join('');
+  $('#pins').querySelectorAll('button').forEach(b => b.onclick = () => cmd('remove_pin', { name: b.dataset.n }));
+  const best = D.events.filter(e => !e.past && e.group_load != null).sort((a, b) => a.group_load - b.group_load).slice(0, 6);
+  $('#group-best').innerHTML = `<h4>Easiest for the group (lowest total drive)</h4>` + (best.map(e => `<div class="pin" style="cursor:pointer" data-id="${e.id}"><span>${esc(e.name)}<br><span style="color:var(--muted);font-size:12px">${e.date} · ${esc(e.venue)}</span></span><b>${e.group_load}m</b></div>`).join('') || '<div class="empty">No upcoming events.</div>');
+  $('#group-best').querySelectorAll('[data-id]').forEach(el => el.onclick = () => { const e = D.events.find(x => x.id === el.dataset.id); setTime(evStart(e), true); map.flyTo({ center: [e.lng, e.lat], zoom: 12.5 }); openCard(e); });
+}
+$('#pin-add').onclick = () => { const n = $('#pin-name').value.trim(); if (n) { cmd('add_pin', { name: n }); $('#pin-name').value = ''; } };
+function tab(t) { document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.t === t)); document.querySelectorAll('.pane').forEach(p => p.classList.toggle('on', p.id === 'p-' + t)); }
+document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => tab(b.dataset.t));
+anchorRow('Koka Booth Amphitheatre', '17:00');
+
+// ---------------------------------------------------------------- agent hook for scripts (same tools as MCP/CLI)
+window.pulse = { cmd, setTime: s => setTime(parseLocal(s), true), get time() { return new Date(T).toString(); }, get data() { return D; } };
+
+// ---------------------------------------------------------------- boot
+fetch('/api/data').then(r => r.json()).then(data => { D = data; rebuildStatic(); connect(); requestAnimationFrame(frame); })
+  .catch(err => { $('#status').textContent = 'Could not load data: start the server with `python pulse.py serve`.'; console.error(err); });
+</script>
+</body>
+</html>
