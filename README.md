@@ -57,7 +57,8 @@ Try one from the shell: `.venv/bin/python pulse.py query "crunch(Area, Day, Load
 Tools: `fly_to`, `set_time`, `play`, `pause`, `highlight`, `annotate`, `filter`, `add_pin`, `remove_pin`, `plan`,
 `get_view`, `list_visible_events`, `query`, `rules`.
 
-- **MCP**: `.mcp.json` registers `pulse.py mcp` for Claude Code in this folder (the map server must be running).
+- **MCP**: `.mcp.json` registers `pulse.py mcp` for Claude Code in this folder; it starts the map server if needed.
+  `CLAUDE.md` tells Claude how to set the project up and how to answer questions on the map.
 - **CLI**: `.venv/bin/python pulse.py ctl set_time time=2026-12-19T19:30`
 - **HTTP**: `POST /api/cmd {"tool": "fly_to", "args": {"place": "DPAC", "zoom": 13}}`
 

@@ -24,6 +24,7 @@ import math
 import os
 import re
 import socket
+import subprocess
 import sys
 import threading
 import time
@@ -1395,15 +1396,47 @@ def api_call(tool, args, port):
         raise RuntimeError(f"Triangle Pulse is not running on port {port}: start it with `python pulse.py serve`")
 
 
+def ensure_server(port):
+    """Start `pulse.py serve` in the background if nothing answers on the port."""
+    def up():
+        try:
+            http_json(f"http://127.0.0.1:{port}/api/state", 2)
+            return True
+        except Exception:
+            return False
+    if up():
+        return
+    if not DATA.exists():
+        raise RuntimeError(f"No event data yet. Run `.venv/bin/python pulse.py ingest` first (needs TAVILY_API_KEY and "
+                           f"ANTHROPIC_API_KEY in .env); it writes {DATA}.")
+    DATA.parent.mkdir(parents=True, exist_ok=True)
+    with open(ROOT / "data" / "serve.log", "a") as out:     # never write to the MCP stdio channel
+        subprocess.Popen([sys.executable, str(ROOT / "pulse.py"), "serve", "--port", str(port)], cwd=ROOT,
+                         stdout=out, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, start_new_session=True)
+    for _ in range(60):
+        time.sleep(0.5)
+        if up():
+            return
+    raise RuntimeError(f"The map server did not start; see {ROOT / 'data' / 'serve.log'}")
+
+
 def mcp_server(args):
     from mcp.server.mcpserver import MCPServer
     port = args.port
     srv = MCPServer("triangle-pulse", instructions=(
-        "Drive the live Triangle Pulse map (events across Raleigh, Durham, Cary, Chapel Hill). The browser follows "
-        "every call. Use query() for Datalog questions (crunch, overlap, rain_risk, likely_busy, overhyped, sleeper, "
-        "easy_for_group), then set_time/fly_to/highlight/annotate to show the answer, with the rule that fired."))
+        f"Drive the live Triangle Pulse map (events across Raleigh, Durham, Cary, Chapel Hill) open at "
+        f"http://localhost:{port}; the user's browser follows every call. Answer questions with query() first "
+        "(Datalog: crunch, overlap, rain_risk, likely_busy, overhyped, sleeper, easy_for_group, group_load, event, "
+        "hype, weather, drive), then show the answer: set_time, one fly_to, highlight the events, and annotate with "
+        "a short finding plus the rule's filled-in text (why.ground). Clear old highlights and notes before a new "
+        "topic. Times are local ISO without timezone (2026-12-19T19:30). Upcoming crowds and park haze are "
+        "estimates; say so. The map server starts on the first call if it is not running."))
+    started = []
 
     def call(tool, **kw):
+        if not started:
+            ensure_server(port)
+            started.append(True)
         return api_call(tool, {k: v for k, v in kw.items() if v is not None}, port)
 
     @srv.tool(description=TOOLS["fly_to"])
@@ -1440,6 +1473,14 @@ def mcp_server(args):
     @srv.tool(description=TOOLS["add_pin"])
     def add_pin(name: str, lat: Optional[float] = None, lng: Optional[float] = None) -> dict:
         return call("add_pin", name=name, lat=lat, lng=lng)
+
+    @srv.tool(description=TOOLS["remove_pin"])
+    def remove_pin(name: str) -> dict:
+        return call("remove_pin", name=name)
+
+    @srv.tool(description=TOOLS["rules"])
+    def rules() -> dict:
+        return call("rules")
 
     @srv.tool(description=TOOLS["plan"])
     def plan(day: str, start: str, end: str, start_place: str, anchors: Optional[list[dict]] = None,
